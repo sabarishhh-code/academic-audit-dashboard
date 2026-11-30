@@ -11,7 +11,8 @@ import {
   Layers, 
   Sparkles,
   Lock,
-  LogOut
+  LogOut,
+  Database
 } from 'lucide-react';
 
 export default function Navbar({ 
@@ -26,7 +27,8 @@ export default function Navbar({
   _totalStudents,
   auditInsightsCount,
   currentUser,
-  onLogout
+  onLogout,
+  isDbConnected = false
 }) {
   const isHOD = currentUser?.role === 'HOD / Author';
   const isStudent = currentUser?.role === 'Student';
@@ -59,6 +61,14 @@ export default function Navbar({
                 </span>
                 <span className="hidden md:inline-flex px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                   AY 2025-26
+                </span>
+                <span className={`hidden lg:inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full ${
+                  isDbConnected 
+                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30' 
+                    : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                }`}>
+                  <Database className="w-3 h-3 mr-1 inline" />
+                  <span>{isDbConnected ? 'SQLite Active' : 'Offline Cache'}</span>
                 </span>
               </div>
               <p className="text-xs text-slate-400 hidden sm:block">

@@ -7,8 +7,12 @@ import {
   BookOpen, 
   Calendar, 
   Clock,
-  Layers
+  Layers,
+  Flame,
+  CheckCircle2,
+  RefreshCw
 } from 'lucide-react';
+import { getSubjectExamDetails, EXAM_STAGES } from '../utils/examLifecycle';
 import { 
   ResponsiveContainer, 
   LineChart, 
@@ -52,6 +56,18 @@ export default function StudentPersonalDashboard({ student, allStudents }) {
   const classRank = sortedPeers.findIndex(s => s.rollNo === student.rollNo) + 1 || 1;
   const totalClassStrength = classPeers.length || 60;
   const classAvgCGPA = (classPeers.reduce((acc, s) => acc + s.cgpa, 0) / (classPeers.length || 1)).toFixed(2);
+
+  // Active Remedial Papers (Retest, KT, Golden KT)
+  const remedialBacklogs = [];
+  Object.entries(student?.semesterResults || {}).forEach(([semNum, sem]) => {
+    Object.entries(sem.subjects || {}).forEach(([subCode, sub]) => {
+      if (sub.isBacklog || sub.grade === 'F') {
+        const details = getSubjectExamDetails(sub, student);
+        remedialBacklogs.push({ semNum, subCode, sub, details });
+      }
+    });
+  });
+  const hasGoldenKT = remedialBacklogs.some(r => r.details.isGoldenKT);
 
   // Compute SGPA progression comparison data (Student SGPA vs Class Average)
   const semesterProgressionData = Object.entries(student.semesterResults || {}).map(([semNum, res]) => {
@@ -280,6 +296,66 @@ export default function StudentPersonalDashboard({ student, allStudents }) {
         </div>
       </div>
 
+      {/* Remedial Examination & Golden KT Status Alert */}
+      {remedialBacklogs.length > 0 && (
+        <div className={`p-5 rounded-2xl border text-xs shadow-xl ${
+          hasGoldenKT
+            ? 'bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-rose-500/15 border-amber-500/40 shadow-amber-500/10'
+            : 'bg-slate-900/90 border-slate-800'
+        }`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+            <div className="flex items-center space-x-2.5">
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                hasGoldenKT ? 'bg-amber-500/20 text-amber-400' : 'bg-rose-500/20 text-rose-400'
+              }`}>
+                {hasGoldenKT ? <Flame className="w-5 h-5 animate-pulse" /> : <RefreshCw className="w-4 h-4" />}
+              </div>
+              <div>
+                <h4 className="font-bold text-white text-sm">
+                  {hasGoldenKT ? '🚨 Critical Alert: Golden KT Active (Final Attempt)' : 'Active Remedial Papers (Retest / KT Exam)'}
+                </h4>
+                <p className="text-[11px] text-slate-400">
+                  {hasGoldenKT 
+                    ? 'Failure to clear Golden KT in this session triggers an official Year Down (YD). Please attend remedial clinics.'
+                    : 'Track your re-examination lifecycle: Regular ➔ Retest ➔ KT Exam ➔ Golden KT.'}
+                </p>
+              </div>
+            </div>
+
+            <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-sky-400">
+              {remedialBacklogs.length} Paper{remedialBacklogs.length > 1 ? 's' : ''} Pending
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 mt-3">
+            {remedialBacklogs.map(r => (
+              <div key={r.subCode} className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] space-y-1">
+                <div className="flex justify-between items-center font-semibold text-white">
+                  <span className="truncate">{r.sub.subjectName}</span>
+                  <span className="font-mono text-sky-400 ml-1">Sem {r.semNum}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-400 font-mono">Score: {r.sub.marks}/100</span>
+                  {r.details.isGoldenKT ? (
+                    <span className="px-2 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
+                      🚨 Golden KT
+                    </span>
+                  ) : r.details.isKT ? (
+                    <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/40">
+                      KT Exam
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                      Retest
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Visual Analytics Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* My SGPA Progression Chart */}
@@ -390,8 +466,34 @@ export default function StudentPersonalDashboard({ student, allStudents }) {
                     <td className="py-3 px-4 font-mono">{subInfo.points} / 10</td>
                     <td className="py-3 px-4">
                       {subInfo.isBacklog ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                          FAIL / KT
+                        (() => {
+                          const d = getSubjectExamDetails(subInfo, student);
+                          if (d.isGoldenKT) {
+                            return (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
+                                <Flame className="w-3 h-3 text-amber-400" />
+                                <span>Golden KT 🚨</span>
+                              </span>
+                            );
+                          }
+                          if (d.isKT) {
+                            return (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/40">
+                                <RefreshCw className="w-3 h-3 text-orange-400" />
+                                <span>KT Exam</span>
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                              <span>Retest Pending</span>
+                            </span>
+                          );
+                        })()
+                      ) : subInfo.clearedInStage ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <span>Cleared ({subInfo.clearedInStage})</span>
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">

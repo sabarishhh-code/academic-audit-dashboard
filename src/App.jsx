@@ -16,6 +16,7 @@ import StudentPersonalDashboard from './components/StudentPersonalDashboard';
 import { INITIAL_STUDENTS, DEFAULT_BATCHES, DEPARTMENT_INFO, getGradeInfo, SUBJECT_METADATA } from './data/mockData';
 import { exportAcademicAuditExcel } from './utils/fileParser';
 import { generateAuditInsights } from './utils/statistics';
+import { api } from './utils/apiClient';
 import { CheckCircle2 } from 'lucide-react';
 
 export default function App() {
@@ -46,8 +47,8 @@ export default function App() {
 
   // Authentication State
   const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('audit_auth_user') || localStorage.getItem('audit_auth_user_v2');
-    return saved ? JSON.parse(saved) : PRESET_USERS.hod;
+    const saved = localStorage.getItem('audit_auth_user');
+    return saved ? JSON.parse(saved) : null;
   });
 
   const [selectedClass, setSelectedClass] = useState('SE');
@@ -59,13 +60,44 @@ export default function App() {
   const [isAccessDeniedModalOpen, setIsAccessDeniedModalOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
+  const [isDbConnected, setIsDbConnected] = useState(false);
 
-  // Sync students data to localStorage
+  // Initial load from SQLite Database backend
+  useEffect(() => {
+    let isMounted = true;
+    async function loadDataFromDb() {
+      try {
+        const isHealthy = await api.checkHealth();
+        if (!isMounted) return;
+        if (isHealthy) {
+          setIsDbConnected(true);
+          const [dbBatches, dbStudents] = await Promise.all([
+            api.getBatches(),
+            api.getStudents()
+          ]);
+          if (isMounted) {
+            if (Array.isArray(dbBatches) && dbBatches.length > 0) {
+              setBatches(dbBatches);
+            }
+            if (Array.isArray(dbStudents) && dbStudents.length > 0) {
+              setStudents(dbStudents);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("Backend unavailable, using local cache:", err);
+      }
+    }
+    loadDataFromDb();
+    return () => { isMounted = false; };
+  }, []);
+
+  // Sync students data to localStorage as offline cache
   useEffect(() => {
     localStorage.setItem('audit_students_data_se_ay_2025_2026', JSON.stringify(students));
   }, [students]);
 
-  // Sync batches to localStorage
+  // Sync batches to localStorage as offline cache
   useEffect(() => {
     localStorage.setItem('audit_batches_data_v2', JSON.stringify(batches));
   }, [batches]);
@@ -77,22 +109,32 @@ export default function App() {
   };
 
   // Add new batch handler
-  const handleAddBatch = (newBatch) => {
+  const handleAddBatch = async (newBatch) => {
     setBatches(prev => [...prev, newBatch]);
     setSelectedBatch(newBatch.id);
     setSelectedClass(newBatch.class);
     setSelectedSemester('ALL');
-    triggerToast(`Added & activated ${newBatch.name} (${newBatch.yearLabel})`);
+    triggerToast(`Added & activated ${newBatch.name} (${newBatch.yearLabel || ''})`);
+    try {
+      await api.saveBatch(newBatch);
+    } catch (e) {
+      console.warn("Failed to persist batch to DB:", e);
+    }
   };
 
   // Delete/remove custom batch handler
-  const handleDeleteBatch = (batchId) => {
+  const handleDeleteBatch = async (batchId) => {
     setBatches(prev => prev.filter(b => b.id !== batchId));
     if (selectedBatch === batchId) {
       setSelectedBatch('2024-2028');
       setSelectedClass('SE');
     }
     triggerToast(`Removed batch ${batchId}`);
+    try {
+      await api.deleteBatch(batchId);
+    } catch (e) {
+      console.warn("Failed to delete batch from DB:", e);
+    }
   };
 
   // Login handler
@@ -182,6 +224,11 @@ export default function App() {
 
       setStudents(prev => [newStudent, ...prev]);
       existingStudent = newStudent;
+      try {
+        api.saveStudent(newStudent);
+      } catch (e) {
+        console.warn("Failed to save student to DB:", e);
+      }
     }
 
     const userSession = {
@@ -223,22 +270,31 @@ export default function App() {
   };
 
   // Reset to original dataset
-  const handleResetData = () => {
+  const handleResetData = async () => {
     if (!currentUser?.canUpload) {
       setIsAccessDeniedModalOpen(true);
       return;
     }
-    const freshData = INITIAL_STUDENTS;
-    setStudents(freshData);
-    setBatches(DEFAULT_BATCHES);
+    try {
+      await api.resetDatabase();
+      const [freshBatches, freshStudents] = await Promise.all([
+        api.getBatches(),
+        api.getStudents()
+      ]);
+      if (Array.isArray(freshBatches)) setBatches(freshBatches);
+      if (Array.isArray(freshStudents)) setStudents(freshStudents);
+    } catch {
+      setStudents(INITIAL_STUDENTS);
+      setBatches(DEFAULT_BATCHES);
+    }
     setSelectedBatch('2024-2028');
     setSelectedClass('SE');
     setSelectedSemester('ALL');
-    triggerToast("Reset to official SE 2024-2028 gazette dataset (63 students).");
+    triggerToast("Reset database to official SE 2024-2028 gazette dataset (63 students).");
   };
 
   // Delete individual student record (HOD / Author only)
-  const handleDeleteStudent = (studentIdOrRollNo) => {
+  const handleDeleteStudent = async (studentIdOrRollNo) => {
     if (!currentUser?.canUpload && currentUser?.role !== 'HOD / Author') {
       setIsAccessDeniedModalOpen(true);
       return;
@@ -251,6 +307,49 @@ export default function App() {
       setSelectedStudent(null);
     }
     triggerToast(`Permanently deleted student record for ${target.name} (${target.rollNo}).`);
+    try {
+      await api.deleteStudent(target.id || target.rollNo);
+    } catch (e) {
+      console.warn("Failed to delete student from DB:", e);
+    }
+  };
+
+  // Cohort Transfer / Year-Down Handler (HOD Only)
+  const handleTransferStudent = async (studentId, toBatchId, reason) => {
+    try {
+      await api.transferStudentBatch(studentId, toBatchId, reason, currentUser?.name || 'HOD / Author');
+      setStudents(prev => prev.map(s => {
+        if (s.id === studentId || s.rollNo === studentId) {
+          return {
+            ...s,
+            batch: toBatchId,
+            status: 'Year-Down (Transferred)',
+            originalBatch: s.originalBatch || s.batch,
+            transferReason: reason
+          };
+        }
+        return s;
+      }));
+      triggerToast(`Student successfully transferred to Batch ${toBatchId} (${reason}).`);
+    } catch (e) {
+      console.warn("Failed to transfer student:", e);
+      triggerToast(e.message || "Failed to transfer student.");
+    }
+  };
+
+  // Handle student record update (Remedial Exam score: Retest / KT / Golden KT)
+  const handleUpdateStudent = async (updatedStudent) => {
+    setStudents(prev => prev.map(s => s.id === updatedStudent.id ? updatedStudent : s));
+    if (selectedStudent && (selectedStudent.id === updatedStudent.id || selectedStudent.rollNo === updatedStudent.rollNo)) {
+      setSelectedStudent(updatedStudent);
+    }
+    try {
+      await api.saveStudent(updatedStudent);
+      triggerToast(`Recorded remedial score for ${updatedStudent.name}. SGPA and backlogs updated.`);
+    } catch (e) {
+      console.warn("Failed to persist updated student to DB:", e);
+      triggerToast(`Updated ${updatedStudent.name}'s result.`);
+    }
   };
 
   // Helper to open student modal in-place without redirecting away from current dashboard
@@ -259,101 +358,125 @@ export default function App() {
   };
 
   // Handle uploaded data with cohort & gender preservation for batch 2024-2028
-  const handleDataUploaded = (newStudents, targetBatch = '2024-2028') => {
-    setStudents(prev => {
-      const others = prev.filter(s => s.batch !== targetBatch);
-      let updatedBatchStudents;
+  const handleDataUploaded = async (newStudents, targetBatch = '2024-2028', metadata = {}) => {
+    let updatedBatchStudents;
 
-      if (targetBatch === '2024-2028') {
-        // Enrolled cohort for Batch 2024-2028: strictly preserve existing student roster & gender count (44M / 19F)
-        let currentCohort = prev.filter(s => s.batch === '2024-2028');
-        if (currentCohort.length === 0) {
-          currentCohort = INITIAL_STUDENTS.filter(s => s.batch === '2024-2028');
-        }
-
-        updatedBatchStudents = currentCohort.map((existing, idx) => {
-          // Match by Roll No, Seat No, PRN, Name, or sequence index
-          const match = newStudents.find(n =>
-            (n.rollNo && (n.rollNo.toUpperCase() === existing.rollNo.toUpperCase() || (existing.seatNo && n.rollNo.toUpperCase() === existing.seatNo.toUpperCase()))) ||
-            (n.seatNo && (n.seatNo.toUpperCase() === existing.rollNo.toUpperCase() || (existing.seatNo && n.seatNo.toUpperCase() === existing.seatNo.toUpperCase()))) ||
-            (n.prn && existing.prn && n.prn.toUpperCase() === existing.prn.toUpperCase()) ||
-            (n.name && existing.name && n.name.trim().toLowerCase() === existing.name.trim().toLowerCase())
-          ) || (idx < newStudents.length ? newStudents[idx] : null);
-
-          if (!match) {
-            return existing; // Keep existing record intact if not in uploaded file
-          }
-
-          // Merge semester results
-          const mergedSemResults = {
-            ...(existing.semesterResults || {}),
-            ...(match.semesterResults || {})
-          };
-
-          // Recalculate cumulative CGPA & backlogs across all semesters
-          const allSems = Object.values(mergedSemResults);
-          let totalEarned = 0;
-          let totalCreds = 0;
-          let totalActiveBacklogs = 0;
-
-          allSems.forEach(sem => {
-            const creds = sem.totalCredits || 21;
-            const earned = sem.earnedCredits || ((sem.sgpa || 0) * creds);
-            totalEarned += earned;
-            totalCreds += creds;
-
-            if (sem.subjects) {
-              Object.values(sem.subjects).forEach(subj => {
-                if (subj.isBacklog || subj.grade === 'F') totalActiveBacklogs++;
-              });
-            } else if (sem.backlogs) {
-              totalActiveBacklogs += sem.backlogs;
-            }
-          });
-
-          const calculatedCgpa = totalCreds > 0 ? Number((totalEarned / totalCreds).toFixed(2)) : (match.cgpa || existing.cgpa);
-
-          let performanceTier = 'First Class';
-          if (totalActiveBacklogs > 0) performanceTier = 'At-Risk (Backlogs)';
-          else if (calculatedCgpa >= 8.5) performanceTier = 'Outstanding';
-          else if (calculatedCgpa >= 7.5) performanceTier = 'Distinction';
-          else if (calculatedCgpa >= 6.0) performanceTier = 'First Class';
-          else performanceTier = 'Pass Class';
-
-          return {
-            ...existing,
-            // STRICTLY PRESERVE DEMOGRAPHIC IDENTITY & GENDER
-            id: existing.id,
-            rollNo: existing.rollNo,
-            seatNo: existing.seatNo || existing.rollNo,
-            prn: existing.prn,
-            name: existing.name,
-            gender: existing.gender, // 44 Male / 19 Female remain completely unchanged
-            batch: '2024-2028',
-            class: existing.class || 'SE',
-            // UPDATE ACADEMIC TRANSCRIPTS AND PERFORMANCE
-            attendance: match.attendance !== undefined ? match.attendance : existing.attendance,
-            activeBacklogs: totalActiveBacklogs,
-            cgpa: calculatedCgpa,
-            performanceTier,
-            semesterResults: mergedSemResults,
-            domainScores: match.domainScores || existing.domainScores
-          };
-        });
-      } else {
-        updatedBatchStudents = newStudents;
+    if (targetBatch === '2024-2028') {
+      // Enrolled cohort for Batch 2024-2028: strictly preserve existing student roster & gender count (44M / 19F)
+      let currentCohort = students.filter(s => s.batch === '2024-2028');
+      if (currentCohort.length === 0) {
+        currentCohort = INITIAL_STUDENTS.filter(s => s.batch === '2024-2028');
       }
 
+      updatedBatchStudents = currentCohort.map((existing, idx) => {
+        // Match by Roll No, Seat No, PRN, Name, or sequence index
+        const match = newStudents.find(n =>
+          (n.rollNo && (n.rollNo.toUpperCase() === existing.rollNo.toUpperCase() || (existing.seatNo && n.rollNo.toUpperCase() === existing.seatNo.toUpperCase()))) ||
+          (n.seatNo && (n.seatNo.toUpperCase() === existing.rollNo.toUpperCase() || (existing.seatNo && n.seatNo.toUpperCase() === existing.seatNo.toUpperCase()))) ||
+          (n.prn && existing.prn && n.prn.toUpperCase() === existing.prn.toUpperCase()) ||
+          (n.name && existing.name && n.name.trim().toLowerCase() === existing.name.trim().toLowerCase())
+        ) || (idx < newStudents.length ? newStudents[idx] : null);
+
+        if (!match) {
+          return existing; // Keep existing record intact if not in uploaded file
+        }
+
+        // Merge semester results
+        const mergedSemResults = {
+          ...(existing.semesterResults || {}),
+          ...(match.semesterResults || {})
+        };
+
+        // Recalculate cumulative CGPA & backlogs across all semesters
+        const allSems = Object.values(mergedSemResults);
+        let totalEarned = 0;
+        let totalCreds = 0;
+        let totalActiveBacklogs = 0;
+
+        allSems.forEach(sem => {
+          const creds = sem.totalCredits || 21;
+          const earned = sem.earnedCredits || ((sem.sgpa || 0) * creds);
+          totalEarned += earned;
+          totalCreds += creds;
+
+          if (sem.subjects) {
+            Object.values(sem.subjects).forEach(subj => {
+              if (subj.isBacklog || subj.grade === 'F') totalActiveBacklogs++;
+            });
+          } else if (sem.backlogs) {
+            totalActiveBacklogs += sem.backlogs;
+          }
+        });
+
+        const calculatedCgpa = totalCreds > 0 ? Number((totalEarned / totalCreds).toFixed(2)) : (match.cgpa || existing.cgpa);
+
+        let performanceTier = 'First Class';
+        if (totalActiveBacklogs > 0) performanceTier = 'At-Risk (Backlogs)';
+        else if (calculatedCgpa >= 8.5) performanceTier = 'Outstanding';
+        else if (calculatedCgpa >= 7.5) performanceTier = 'Distinction';
+        else if (calculatedCgpa >= 6.0) performanceTier = 'First Class';
+        else performanceTier = 'Pass Class';
+
+        return {
+          ...existing,
+          // STRICTLY PRESERVE DEMOGRAPHIC IDENTITY & GENDER
+          id: existing.id,
+          rollNo: existing.rollNo,
+          seatNo: existing.seatNo || existing.rollNo,
+          prn: existing.prn,
+          name: existing.name,
+          gender: existing.gender, // 44 Male / 19 Female remain completely unchanged
+          batch: '2024-2028',
+          class: existing.class || 'SE',
+          // UPDATE ACADEMIC TRANSCRIPTS AND PERFORMANCE
+          attendance: match.attendance !== undefined ? match.attendance : existing.attendance,
+          activeBacklogs: totalActiveBacklogs,
+          cgpa: calculatedCgpa,
+          percentage: Number((calculatedCgpa * 9.5).toFixed(1)),
+          performanceTier,
+          result: totalActiveBacklogs === 0 ? 'P' : 'ATKT',
+          semesterResults: mergedSemResults,
+          domainScores: match.domainScores || existing.domainScores
+        };
+      });
+    } else {
+      updatedBatchStudents = newStudents.map(n => ({
+        ...n,
+        batch: targetBatch
+      }));
+    }
+
+    setStudents(prev => {
+      const others = prev.filter(s => s.batch !== targetBatch);
       return [...others, ...updatedBatchStudents];
     });
 
     setBatches(prev => prev.map(b => b.id === targetBatch ? { ...b, isRealData: true } : b));
     setSelectedBatch(targetBatch);
 
-    if (targetBatch === '2024-2028') {
-      triggerToast("Results updated for Batch 2024–2028. Total cohort (63) and demographics (44M / 19F) preserved.");
+    // Persist to SQLite Database
+    try {
+      await api.uploadStudents(updatedBatchStudents, targetBatch, {
+        filename: metadata.fileName || `upload_${metadata.examType || 'exam'}_${targetBatch}.xlsx`,
+        uploadedBy: currentUser?.name || 'HOD / Author',
+        semesterNumber: metadata.semesterNumber || 4,
+        examType: metadata.examType || 'REGULAR'
+      });
+    } catch (e) {
+      console.warn("Failed to persist uploaded records to DB:", e);
+    }
+
+    const examType = metadata.examType || 'REGULAR';
+    if (examType === 'RETEST') {
+      triggerToast("Retest results applied & saved in SQLite. Cleared papers updated; uncleared escalated to KT Exam.");
+    } else if (examType === 'KT') {
+      triggerToast("KT Exam results applied & saved in SQLite. Cleared papers updated; uncleared escalated to 🚨 Golden KT.");
+    } else if (examType === 'GOLDEN_KT') {
+      triggerToast("🚨 Golden KT results applied & saved in SQLite. Critical alerts updated for Year-Down review.");
+    } else if (targetBatch === '2024-2028') {
+      triggerToast("Regular Gazette updated for Batch 2024–2028 in SQLite database. Total cohort (63) and demographics preserved.");
     } else {
-      triggerToast(`Successfully loaded ${newStudents.length} student records for ${targetBatch}.`);
+      triggerToast(`Saved ${newStudents.length} student records for ${targetBatch} in SQLite database.`);
     }
   };
 
@@ -397,6 +520,7 @@ export default function App() {
         auditInsightsCount={insightsCount}
         currentUser={currentUser}
         onLogout={handleLogout}
+        isDbConnected={isDbConnected}
       />
 
       {/* Main Content Area */}
@@ -534,6 +658,9 @@ export default function App() {
           onClose={() => setSelectedStudent(null)}
           isHOD={currentUser?.role === 'HOD / Author'}
           onDeleteStudent={handleDeleteStudent}
+          batches={batches}
+          onTransferStudent={handleTransferStudent}
+          onUpdateStudent={handleUpdateStudent}
         />
       )}
 

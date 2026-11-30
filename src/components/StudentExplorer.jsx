@@ -5,8 +5,11 @@ import {
   Award, 
   AlertTriangle, 
   CheckCircle2, 
-  Trash2
+  Trash2,
+  Flame,
+  RefreshCw
 } from 'lucide-react';
+import { getSubjectExamDetails, EXAM_STAGES } from '../utils/examLifecycle';
 
 export default function StudentExplorer({ 
   students, 
@@ -21,6 +24,7 @@ export default function StudentExplorer({
   const [batchFilter, setBatchFilter] = useState('ALL');
   const [classFilter, setClassFilter] = useState('ALL');
   const [tierFilter, setTierFilter] = useState('ALL');
+  const [examFilter, setExamFilter] = useState('ALL'); // 'ALL', 'CLEAR', 'RETEST', 'KT', 'GOLDEN_KT'
   const [sortBy, setSortBy] = useState('cgpa-desc'); // 'cgpa-desc', 'cgpa-asc', 'roll', 'attendance'
   const [studentToDelete, setStudentToDelete] = useState(null);
 
@@ -31,11 +35,35 @@ export default function StudentExplorer({
     const matchesBatch = batchFilter === 'ALL' || student.batch === batchFilter;
     const matchesClass = classFilter === 'ALL' || student.class === classFilter;
     const matchesTier = tierFilter === 'ALL' || student.performanceTier === tierFilter;
+    
+    // Remedial Exam Stage Matching
+    let matchesExam = true;
+    if (examFilter !== 'ALL') {
+      const hasBacklogs = student.activeBacklogs > 0;
+      if (examFilter === 'CLEAR') {
+        matchesExam = !hasBacklogs;
+      } else {
+        const studentStages = [];
+        Object.values(student.semesterResults || {}).forEach(sem => {
+          Object.values(sem.subjects || {}).forEach(sub => {
+            if (sub.isBacklog || sub.grade === 'F') {
+              const d = getSubjectExamDetails(sub, student);
+              studentStages.push(d.stage);
+            }
+          });
+        });
+
+        if (examFilter === 'GOLDEN_KT') matchesExam = studentStages.includes(EXAM_STAGES.GOLDEN_KT);
+        else if (examFilter === 'KT') matchesExam = studentStages.includes(EXAM_STAGES.KT);
+        else if (examFilter === 'RETEST') matchesExam = studentStages.includes(EXAM_STAGES.RETEST);
+      }
+    }
+
     const matchesSearch = 
       student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       student.rollNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
       student.prn.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesBatch && matchesClass && matchesTier && matchesSearch;
+    return matchesBatch && matchesClass && matchesTier && matchesExam && matchesSearch;
   });
 
   // Sort students
@@ -120,6 +148,27 @@ export default function StudentExplorer({
             <option value="At-Risk (Backlogs)">At-Risk / Backlogs</option>
           </select>
 
+          {/* College Exam Progression Stage Filter */}
+          <select
+            value={examFilter}
+            onChange={(e) => setExamFilter(e.target.value)}
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold focus:outline-none ${
+              examFilter === 'GOLDEN_KT'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                : examFilter === 'KT'
+                ? 'bg-orange-500/20 text-orange-300 border-orange-500/40'
+                : examFilter === 'RETEST'
+                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                : 'bg-slate-900/90 border-slate-800 text-slate-300 focus:border-sky-500'
+            }`}
+          >
+            <option value="ALL">All Exam Stages</option>
+            <option value="CLEAR">All Clear (Passed)</option>
+            <option value="RETEST">Retest Pending (1st Remedial)</option>
+            <option value="KT">KT Exam Pending (2nd Remedial)</option>
+            <option value="GOLDEN_KT">🚨 Golden KT (Critical / Last Chance)</option>
+          </select>
+
           {/* Sort Control */}
           <select
             value={sortBy}
@@ -146,15 +195,15 @@ export default function StudentExplorer({
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-900/90 text-slate-300 uppercase tracking-wider text-[11px] border-b border-slate-800">
               <tr>
-                <th className="py-3 px-4">Roll No & PRN</th>
-                <th className="py-3 px-4">Student Name</th>
-                <th className="py-3 px-4">Batch</th>
-                <th className="py-3 px-4">Class</th>
-                <th className="py-3 px-4">Attendance</th>
-                <th className="py-3 px-4">Cumulative CGPA</th>
-                <th className="py-3 px-4">Active Backlogs</th>
-                <th className="py-3 px-4">Performance Tier</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="py-3 px-4 whitespace-nowrap">Roll No & PRN</th>
+                <th className="py-3 px-4 min-w-[200px]">Student Name</th>
+                <th className="py-3 px-4 whitespace-nowrap min-w-[130px]">Batch</th>
+                <th className="py-3 px-4 whitespace-nowrap text-center">Class</th>
+                <th className="py-3 px-4 whitespace-nowrap text-center">Attendance</th>
+                <th className="py-3 px-4 whitespace-nowrap text-center">Cumulative CGPA</th>
+                <th className="py-3 px-4 whitespace-nowrap text-center">Active Backlogs</th>
+                <th className="py-3 px-4 whitespace-nowrap text-center">Performance Tier</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 text-slate-300">
@@ -179,18 +228,27 @@ export default function StudentExplorer({
                       </div>
                       <div className="text-[10px] text-slate-400">{student.gender}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-500/10 text-sky-300 border border-sky-500/20">
-                        {student.batch || '2024-2028'}
+                    <td className="py-3 px-4 font-mono whitespace-nowrap min-w-[130px]">
+                      <span 
+                        className="inline-flex items-center justify-center px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap tracking-wide select-none min-w-[95px]"
+                        style={{ whiteSpace: 'nowrap', wordBreak: 'keep-all' }}
+                      >
+                        {(student.batch || '2024-2028').replace(/-/g, '\u2011')}
                       </span>
+                      {student.originalBatch && student.originalBatch !== (student.batch || '2024-2028') && (
+                        <div className="text-[10px] text-amber-300 mt-1 font-sans font-medium flex items-center gap-1 whitespace-nowrap">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                          <span>From {(student.originalBatch).replace(/-/g, '\u2011')}</span>
+                        </div>
+                      )}
                     </td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-sky-400 border border-slate-700">
+                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-sky-400 border border-slate-700">
                         {student.class}
                       </span>
                     </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center space-x-1.5">
+                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                      <div className="flex items-center justify-center space-x-1.5">
                         <span className={`font-semibold ${student.attendance < 75 ? 'text-rose-400' : 'text-slate-200'}`}>
                           {student.attendance}%
                         </span>
@@ -199,23 +257,49 @@ export default function StudentExplorer({
                         )}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold text-base">
+                    <td className="py-3 px-4 font-mono font-bold text-base text-center whitespace-nowrap">
                       <span className={isTopper ? 'text-amber-400' : isAtRisk ? 'text-rose-400' : 'text-emerald-400'}>
                         {student.cgpa}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-mono">
+                    <td className="py-3 px-4 font-mono text-center whitespace-nowrap">
                       {student.activeBacklogs === 0 ? (
-                        <span className="text-emerald-400 flex items-center gap-1 font-sans text-xs">
+                        <span className="text-emerald-400 flex items-center justify-center gap-1 font-sans text-xs">
                           <CheckCircle2 className="w-3.5 h-3.5" /> All Clear
                         </span>
                       ) : (
-                        <span className="text-rose-400 font-bold flex items-center gap-1 font-sans text-xs">
-                          <AlertTriangle className="w-3.5 h-3.5" /> {student.activeBacklogs} KT
-                        </span>
+                        (() => {
+                          const hasGolden = Object.values(student.semesterResults || {}).some(sem =>
+                            Object.values(sem.subjects || {}).some(s => (s.isBacklog || s.grade === 'F') && getSubjectExamDetails(s, student).isGoldenKT)
+                          );
+                          const hasKT = Object.values(student.semesterResults || {}).some(sem =>
+                            Object.values(sem.subjects || {}).some(s => (s.isBacklog || s.grade === 'F') && getSubjectExamDetails(s, student).isKT)
+                          );
+
+                          return (
+                            <div className="flex flex-col items-center gap-1">
+                              <span className="text-rose-400 font-bold flex items-center justify-center gap-1 font-sans text-xs">
+                                <AlertTriangle className="w-3.5 h-3.5" /> {student.activeBacklogs} KT
+                              </span>
+                              {hasGolden ? (
+                                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold bg-amber-500/25 text-amber-300 border border-amber-500/40 animate-pulse flex items-center gap-0.5">
+                                  <Flame className="w-2.5 h-2.5 text-amber-400" /> Golden KT
+                                </span>
+                              ) : hasKT ? (
+                                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30">
+                                  KT Exam
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-medium bg-rose-500/15 text-rose-300 border border-rose-500/25">
+                                  Retest
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()
                       )}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 text-center whitespace-nowrap">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         student.performanceTier === 'Outstanding'
                           ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
