@@ -558,6 +558,49 @@ export function authenticateUser(identifier, password) {
 
 export function seedDefaultUsers() {
   const defaultAccounts = [
+    // Official College Accounts
+    {
+      id: 'USER_HOD_SIES',
+      email: 'hod@sies.edu.in',
+      password: 'Examcell@2026',
+      name: 'Dr. Aparna Bannore',
+      role: 'HOD / Author',
+      roleLabel: 'Head of Department & Author',
+      designation: 'Professor & Head (CSE-IoT)',
+      canUpload: true,
+      canExport: true,
+      avatar: 'HOD',
+      badgeColor: 'sky'
+    },
+    {
+      id: 'USER_FAC_SIES',
+      email: 'poojavp@sies.edu.in',
+      password: 'PoojaPhad@12',
+      name: 'Prof. Pooja Phad',
+      role: 'Course Faculty',
+      roleLabel: 'Course Coordinator / Faculty',
+      designation: 'Assistant Professor (CSE-IoT)',
+      canUpload: false,
+      canExport: true,
+      avatar: 'PP',
+      badgeColor: 'indigo'
+    },
+    {
+      id: 'USER_STU_124AX029',
+      email: 'pratyushkiot124@gst.sies.edu.in',
+      password: 'Pratyush@2606',
+      name: 'KOKATE PRATYUSH ATUL SANGEETA',
+      role: 'Student',
+      roleLabel: 'Undergraduate Student (SE - IoT & CS)',
+      designation: 'Seat: 124AX029 (Second Year IoT)',
+      rollNo: '124AX029',
+      class: 'SE',
+      canUpload: false,
+      canExport: false,
+      avatar: 'PK',
+      badgeColor: 'emerald'
+    },
+    // Universal Backup / Demo Accounts
     {
       id: 'USER_HOD_01',
       email: 'hod@cseiot.edu',
@@ -602,10 +645,7 @@ export function seedDefaultUsers() {
   ];
 
   for (const acc of defaultAccounts) {
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(acc.email);
-    if (!existing) {
-      registerUser(acc);
-    }
+    registerUser(acc);
   }
 }
 

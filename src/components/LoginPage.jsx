@@ -18,46 +18,46 @@ import { api } from '../utils/apiClient';
 
 export const PRESET_USERS = {
   hod: {
-    id: 'USER_HOD_01',
+    id: 'USER_HOD_SIES',
     name: DEPARTMENT_INFO.hodName,
-    email: 'hod@cseiot.edu',
-    defaultPass: 'hod@2026',
+    email: 'hod@sies.edu.in',
+    defaultPass: 'Examcell@2026',
     role: 'HOD / Author',
     roleLabel: 'Head of Department & Author',
     designation: 'Professor & Head (CSE-IoT)',
     canUpload: true,
     canExport: true,
-    avatar: 'AB',
+    avatar: 'HOD',
     badgeColor: 'sky',
     description: 'Full administrative authority to upload result sheets, modify benchmarks, and generate formal audit reports.'
   },
   faculty: {
-    id: 'USER_FAC_01',
-    name: 'Prof. Priya Nair',
-    email: 'faculty@cseiot.edu',
-    defaultPass: 'faculty@2026',
+    id: 'USER_FAC_SIES',
+    name: 'Prof. Pooja Phad',
+    email: 'poojavp@sies.edu.in',
+    defaultPass: 'PoojaPhad@12',
     role: 'Course Faculty',
     roleLabel: 'Course Coordinator / Faculty',
-    designation: 'Assistant Professor (DBMS & OOP)',
+    designation: 'Assistant Professor (CSE-IoT)',
     canUpload: false,
     canExport: true,
-    avatar: 'PN',
+    avatar: 'PP',
     badgeColor: 'indigo',
     description: 'Read-only access to department academic analytics, subject-level outcomes, and student performance.'
   },
   student: {
-    id: 'STU_124AX024',
-    name: 'JADHAV MADHURA KALPESH',
-    rollNo: '124AX024',
-    email: 'student@cseiot.edu',
-    defaultPass: 'student@2026',
+    id: 'STU_124AX029',
+    name: 'KOKATE PRATYUSH ATUL SANGEETA',
+    rollNo: '124AX029',
+    email: 'pratyushkiot124@gst.sies.edu.in',
+    defaultPass: 'Pratyush@2606',
     class: 'SE',
     role: 'Student',
     roleLabel: 'Undergraduate Student (SE - IoT & CS)',
-    designation: 'Seat: 124AX024 (Second Year)',
+    designation: 'Seat: 124AX029 (Second Year IoT)',
     canUpload: false,
     canExport: false,
-    avatar: 'JM',
+    avatar: 'PK',
     badgeColor: 'emerald',
     description: 'Student view: Private access to personal academic performance, transcripts, and IoT competency radar.'
   }
@@ -65,12 +65,11 @@ export const PRESET_USERS = {
 
 export default function LoginPage({ onLogin, onRegisterStudent, allStudents = [] }) {
   const [authMode, setAuthMode] = useState('signin'); // 'signin' or 'signup'
-  const [selectedPreset, setSelectedPreset] = useState('hod');
   const [isLoading, setIsLoading] = useState(false);
   
-  // Sign In State
-  const [emailOrRoll, setEmailOrRoll] = useState(PRESET_USERS.hod.email);
-  const [password, setPassword] = useState(PRESET_USERS.hod.defaultPass);
+  // Sign In State (Secure & Empty by Default)
+  const [emailOrRoll, setEmailOrRoll] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -81,16 +80,6 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
   const [regYear, setRegYear] = useState('SE'); // 'SE', 'TE', 'BE'
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
-
-  // Quick fill helper
-  const handleApplyPreset = (key) => {
-    setSelectedPreset(key);
-    setEmailOrRoll(PRESET_USERS[key].email);
-    setPassword(PRESET_USERS[key].defaultPass);
-    setErrorMsg('');
-    setSuccessMsg(`Loaded credentials for ${PRESET_USERS[key].role}`);
-    setTimeout(() => setSuccessMsg(''), 2500);
-  };
 
   // Sign In Submission with real validation
   const handleSignIn = async (e) => {
@@ -109,59 +98,54 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
       onLogin(user);
     } catch (err) {
       // 2. Offline / Direct Fallback Validation if server is unreachable
-      if (cleanInput === 'hod@cseiot.edu') {
-        if (cleanPass === 'hod@2026' || cleanPass === 'audit@2026') {
+      if (cleanInput === 'hod@sies.edu.in' || cleanInput === 'hod@cseiot.edu') {
+        if (cleanPass === 'Examcell@2026') {
           setIsLoading(false);
           onLogin(PRESET_USERS.hod);
           return;
         } else {
-          setErrorMsg('Incorrect password for HOD account. Default: hod@2026');
+          setErrorMsg('Invalid password entered for HOD / Author account.');
           setIsLoading(false);
           return;
         }
       }
 
-      if (cleanInput === 'faculty@cseiot.edu' || cleanInput === 'priya.nair@cseiot.edu') {
-        if (cleanPass === 'faculty@2026' || cleanPass === 'audit@2026') {
+      if (cleanInput === 'poojavp@sies.edu.in' || cleanInput === 'faculty@cseiot.edu') {
+        if (cleanPass === 'PoojaPhad@12') {
           setIsLoading(false);
           onLogin(PRESET_USERS.faculty);
           return;
         } else {
-          setErrorMsg('Incorrect password for Faculty account. Default: faculty@2026');
+          setErrorMsg('Invalid password entered for Faculty account.');
           setIsLoading(false);
           return;
         }
       }
 
       // Check student roll or email
-      const matched = allStudents.find(
-        s => s.rollNo.toLowerCase() === cleanInput || 
-             `${s.rollNo.toLowerCase()}@cseiot.edu` === cleanInput ||
-             (cleanInput === 'student@cseiot.edu' && s.rollNo === '124AX024')
-      ) || (cleanInput === 'student@cseiot.edu' ? PRESET_USERS.student : null);
-
-      if (matched) {
-        if (cleanPass === 'student@2026' || cleanPass === 'audit@2026') {
+      const isPratyush = cleanInput === 'pratyushkiot124@gst.sies.edu.in' || cleanInput === '124ax029';
+      if (isPratyush) {
+        if (cleanPass === 'Pratyush@2606') {
           setIsLoading(false);
-          onLogin({
-            id: matched.id || `STU_${matched.rollNo}`,
-            name: matched.name,
-            rollNo: matched.rollNo,
-            class: matched.class,
-            email: `${matched.rollNo.toLowerCase()}@cseiot.edu`,
-            role: 'Student',
-            roleLabel: `Undergraduate Student (${matched.class})`,
-            designation: `Roll: ${matched.rollNo} (${matched.class} Engineering)`,
-            canUpload: false,
-            canExport: false,
-            avatar: matched.name.split(' ').map(n => n[0]).join('').slice(0, 2)
-          });
+          onLogin(PRESET_USERS.student);
           return;
         } else {
-          setErrorMsg('Incorrect password for Student account. Default: student@2026');
+          setErrorMsg('Invalid password entered for Student (124AX029) account.');
           setIsLoading(false);
           return;
         }
+      }
+
+      const matched = allStudents.find(
+        s => s.rollNo.toLowerCase() === cleanInput || 
+             `${s.rollNo.toLowerCase()}@cseiot.edu` === cleanInput ||
+             `${s.rollNo.toLowerCase()}@gst.sies.edu.in` === cleanInput
+      );
+
+      if (matched) {
+        setErrorMsg('Invalid credentials. If you are a registered student, please verify your password or use Register Student.');
+        setIsLoading(false);
+        return;
       }
 
       setErrorMsg(err.message || 'Invalid Email/Roll Number or Password.');
@@ -251,17 +235,17 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
           <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3 text-xs">
             <div className="flex items-center space-x-2 text-sky-400 font-bold">
               <ShieldCheck className="w-4 h-4" />
-              <span>Registered Roles & Authority:</span>
+              <span>Institutional Access Scope:</span>
             </div>
             
             <div className="space-y-2">
               <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-start space-x-2.5">
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-300 flex-shrink-0 mt-0.5">
-                  HOD / Author
+                  HOD & Author
                 </span>
                 <div className="text-slate-300">
-                  <p className="font-semibold text-white">hod@cseiot.edu</p>
-                  <p className="text-[11px] text-slate-400">Full audit dashboard, multi-year uploads, report generation & data reset.</p>
+                  <p className="font-semibold text-white">Department Head & Exam Authority</p>
+                  <p className="text-[11px] text-slate-400">Full audit dashboard, result gazette upload, report generation & cohort transfers.</p>
                 </div>
               </div>
 
@@ -270,8 +254,8 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
                   Faculty
                 </span>
                 <div className="text-slate-300">
-                  <p className="font-semibold text-white">faculty@cseiot.edu</p>
-                  <p className="text-[11px] text-slate-400">Comprehensive course analytics, class comparisons & subject outcomes.</p>
+                  <p className="font-semibold text-white">Course Faculty & Coordinators</p>
+                  <p className="text-[11px] text-slate-400">Class comparisons, subject deep dives, remedial tracking & gazette exports.</p>
                 </div>
               </div>
 
@@ -280,8 +264,8 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
                   Student
                 </span>
                 <div className="text-slate-300">
-                  <p className="font-semibold text-white">student@cseiot.edu / Roll Number</p>
-                  <p className="text-[11px] text-slate-400">Private 360° personal dashboard, semester SGPA history & IoT skills radar.</p>
+                  <p className="font-semibold text-white">Enrolled Undergraduates</p>
+                  <p className="text-[11px] text-slate-400">Private 360° personal dashboard, transcript history, SGPA/CGPA & backlog audit.</p>
                 </div>
               </div>
             </div>
@@ -331,40 +315,10 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
                 </div>
                 <p className="text-xs text-slate-400 mb-4">Enter your institutional email or student roll number & password</p>
 
-                {/* Quick Autofill Selector */}
-                <div className="mb-4">
-                  <span className="text-[11px] font-semibold text-slate-400 mb-1.5 block">Quick Fill Test Accounts:</span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { key: 'hod', label: 'HOD / Author', icon: ShieldCheck, color: 'text-sky-400', border: 'border-sky-500/40', bg: 'bg-sky-500/15' },
-                      { key: 'faculty', label: 'Faculty', icon: UserCheck, color: 'text-indigo-400', border: 'border-indigo-500/40', bg: 'bg-indigo-500/15' },
-                      { key: 'student', label: 'Student', icon: GraduationCap, color: 'text-emerald-400', border: 'border-emerald-500/40', bg: 'bg-emerald-500/15' }
-                    ].map((r) => {
-                      const Icon = r.icon;
-                      const isSelected = selectedPreset === r.key;
-                      return (
-                        <button
-                          key={r.key}
-                          type="button"
-                          onClick={() => handleApplyPreset(r.key)}
-                          className={`p-2 rounded-xl border text-center transition-all flex items-center justify-center space-x-1.5 ${
-                            isSelected
-                              ? `${r.bg} ${r.border} text-white shadow-sm`
-                              : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                          }`}
-                        >
-                          <Icon className={`w-3.5 h-3.5 ${isSelected ? r.color : 'text-slate-400'}`} />
-                          <span className="text-xs font-semibold">{r.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
                 {/* Sign In Form */}
-                <form onSubmit={handleSignIn} className="space-y-3.5">
+                <form onSubmit={handleSignIn} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                       Institutional Email or Student Roll Number
                     </label>
                     <input
@@ -372,19 +326,16 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
                       value={emailOrRoll}
                       onChange={(e) => setEmailOrRoll(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 font-mono"
-                      placeholder="e.g. hod@cseiot.edu or 124AX024"
+                      placeholder="e.g. name@sies.edu.in or 124AX029"
                       required
                     />
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-semibold text-slate-300">
                         Password
                       </label>
-                      <span className="text-[10px] text-slate-500">
-                        Default: <code className="text-sky-300">{PRESET_USERS[selectedPreset]?.defaultPass}</code>
-                      </span>
                     </div>
                     <div className="relative">
                       <input
@@ -430,25 +381,13 @@ export default function LoginPage({ onLogin, onRegisterStudent, allStudents = []
                   </button>
                 </form>
 
-                {/* Credentials Quick Reference Box */}
+                {/* Institutional Security Notice */}
                 <div className="mt-4 pt-3.5 border-t border-slate-800/80 text-[11px] text-slate-400">
-                  <p className="font-semibold text-slate-300 mb-1">Default Logins:</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10px] font-mono">
-                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                      <span className="text-sky-400 block font-bold">HOD:</span>
-                      <div className="text-slate-300 truncate">hod@cseiot.edu</div>
-                      <div className="text-slate-500">hod@2026</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                      <span className="text-indigo-400 block font-bold">Faculty:</span>
-                      <div className="text-slate-300 truncate">faculty@cseiot.edu</div>
-                      <div className="text-slate-500">faculty@2026</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                      <span className="text-emerald-400 block font-bold">Student:</span>
-                      <div className="text-slate-300 truncate">student@cseiot.edu</div>
-                      <div className="text-slate-500">student@2026</div>
-                    </div>
+                  <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80 flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                    <span className="text-[11px] text-slate-400 leading-tight">
+                      Institutional Security Policy: Enter your registered official SIES email or student roll number and password to access your role-based workspace.
+                    </span>
                   </div>
                 </div>
               </div>
